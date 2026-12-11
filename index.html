@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TUNEXX 銷量與推算本數即時監控</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  h1 { font-size: 18px; margin: 0; color: #38bdf8; }
+  .time { font-size: 12px; color: #94a3b8; }
+  .card { background: #1e293b; border-radius: 12px; padding: 14px; margin-bottom: 14px; border: 1px solid #334155; }
+  .rank-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #334155; cursor: pointer; }
+  .rank-row:last-child { border-bottom: none; }
+  .badge { background: #0284c7; color: #fff; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: bold; }
+  .est { color: #fbbf24; font-weight: bold; font-size: 15px; }
+  .tabs { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
+  .tab { background: #1e293b; border: 1px solid #334155; color: #cbd5e1; padding: 6px 12px; border-radius: 99px; white-space: nowrap; font-size: 13px; cursor: pointer; }
+  .tab.active { background: #38bdf8; color: #0f172a; font-weight: bold; border-color: #38bdf8; }
+  .log-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #334155; font-size: 14px; }
+  .diff { color: #4ade80; font-weight: bold; }
+  .total { color: #f8fafc; font-weight: bold; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>📊 TUNEXX 銷量監控</h1>
+    <div class="time" id="updated">載入中...</div>
+  </div>
+
+  <div class="card">
+    <div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">🏆 推算要買本數排行（高 → 低｜安全係數 1.2x）</div>
+    <div id="ranking"></div>
+  </div>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="card">
+    <div id="member-title" style="font-weight:bold;margin-bottom:10px;color:#38bdf8;"></div>
+    <div id="logs"></div>
+  </div>
+
+<script>
+let globalData = null;
+let currentMember = '团体7v1';
+
+async function loadData() {
+  try {
+    const res = await fetch('./history.json?t=' + Date.now());
+    globalData = await res.json();
+    document.getElementById('updated').innerText = '最後更新：' + globalData.updatedAt;
+    render();
+  } catch (e) {
+    document.getElementById('updated').innerText = '等待首次抓取數據...';
+  }
+}
+
+function calcEst(name, sold) {
+  const slots = name.includes('团体') ? 5 : 10;
+  return Math.max(1, Math.ceil((sold / slots) * 1.2));
+}
+
+function render() {
+  const members = globalData.members;
+  const list = Object.keys(members).map(name => ({
+    name,
+    sold: members[name].sold,
+    est: calcEst(name, members[name].sold),
+    logs: members[name].logs
+  })).sort((a, b) => b.est - a.est || b.sold - a.sold);
+
+  document.getElementById('ranking').innerHTML = list.map((m, idx) => `
+    <div class="rank-row" onclick="selectMember('${m.name}')">
+      <div><strong>#${idx + 1} ${m.name}</strong> <span style="font-size:12px;color:#94a3b8;">(已售 ${m.sold} 本 / 抽${m.name.includes('团体')?5:10}人)</span></div>
+      <div class="est">建議 ${m.est} 本</div>
+    </div>
+  `).join('');
+
+  document.getElementById('tabs').innerHTML = list.map(m => `
+    <div class="tab ${m.name === currentMember ? 'active' : ''}" onclick="selectMember('${m.name}')">
+      ${m.name} (${m.sold})
+    </div>
+  `).join('');
+
+  const cur = members[currentMember] || { sold: 0, logs: [] };
+  document.getElementById('member-title').innerText = `${currentMember} 獨立銷量紀錄（目前總共賣出 ${cur.sold} 本｜建議 ${calcEst(currentMember, cur.sold)} 本）`;
+  document.getElementById('logs').innerHTML = cur.logs.map(l => `
+    <div class="log-row">
+      <span style="color:#94a3b8;">${l.time}</span>
+      <span class="diff">+${l.diff} 本</span>
+      <span class="total">總共賣出 ${l.total} 本</span>
+    </div>
+  `).join('') || '<div style="color:#64748b;font-size:13px;">尚無變動紀錄</div>';
+}
+
+function selectMember(name) {
+  currentMember = name;
+  render();
+}
+
+loadData();
+setInterval(loadData, 30000); // 網頁每30秒自動刷新畫面
+</script>
+</body>
+</html>
