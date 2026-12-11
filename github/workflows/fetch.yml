@@ -1,0 +1,53 @@
+name: Auto Fetch Sales Data
+on:
+  schedule:
+    - cron: '*/5 * * * *' # 每5分鐘自動抓一次
+  workflow_dispatch:       # 允許你隨時手動點按鈕立刻抓
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch API and Update History
+        run: |
+          python3 -c "
+          import urllib.request, json, datetime, os
+
+          url = 'https://m.elliekpop.com/api/front/product/detail/462?type=normal'
+          req = urllib.request.Request(url, headers={
+              'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
+              'Referer': 'https://m.elliekpop.com/'
+          })
+          res = json.loads(urllib.request.urlopen(req).read().decode('utf-8'))
+          
+          # 讀取舊紀錄
+          history = {'members': {}}
+          if os.path.exists('history.json'):
+              with open('history.json', 'r', encoding='utf-8') as f:
+                  history = json.load(f)
+
+          now = (datetime.datetime.utcnow() + datetime.timedelta(hours=8)).strftime('%m/%d %H:%M')
+          pv = res['data']['productValue']
+          
+          for name, info in pv.items():
+              sold = max(0, 9999 - int(info['stock']))
+              m_data = history['members'].setdefault(name, {'sold': 0, 'logs': []})
+              if sold > m_data['sold'] or len(m_data['logs']) == 0:
+                  diff = sold - m_data['sold'] if len(m_data['logs']) > 0 else sold
+                  m_data['sold'] = sold
+                  m_data['logs'].insert(0, {'time': now, 'diff': diff, 'total': sold})
+
+          history['updatedAt'] = now
+          with open('history.json', 'w', encoding='utf-8') as f:
+              json.dump(history, f, ensure_ascii=False, indent=2)
+          "
+      - name: Commit and Push
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add history.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "update sales" && git push)
